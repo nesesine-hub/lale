@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<title>Harflerden lale</title>
+<meta name="description" content="Dokun, dağılsın.">
+<meta name="theme-color" content="#0c0408">
+<meta property="og:title" content="Harflerden lale">
+<meta property="og:description" content="Dokun, dağılsın.">
+<meta property="og:image" content="https://nesesine-hub.github.io/lale/lale.jpg">
+<meta property="og:url" content="https://nesesine-hub.github.io/lale/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#0c0408;--ink:#fbe9e2;--soft:#c9a9a4;--hot:#ff7d5c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#c{touch-action:none;cursor:grab}
+#hint{position:fixed;left:16px;right:16px;bottom:18px;margin:0;text-align:center;font-size:13px;color:var(--soft);pointer-events:none}
+header{position:fixed;top:16px;left:20px;right:20px;pointer-events:none}
+h1{font-size:20px;line-height:1.2;margin:0;font-weight:600}
+header p{margin:4px 0 0;font-size:13px;color:var(--soft)}
+form[hidden]{display:none}
+form:not([hidden]){position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(440px,calc(100% - 24px));display:grid;gap:4px}
+#txt{height:46px;padding:0 14px;font:inherit;color:var(--ink);background:#0009;border:1px solid #fff3;border-radius:10px;width:100%}
+#txt::placeholder{color:var(--soft)}
+.fl{display:flex;justify-content:space-between;overflow-x:auto;scrollbar-width:none}
+.fl button{flex:none;height:44px;padding:0 9px;font:inherit;font-size:13px;color:var(--soft);background:none;border:0;border-bottom:2px solid transparent;cursor:pointer}
+.fl button[aria-pressed=true]{color:var(--ink);border-color:var(--hot)}
+.row{display:flex;align-items:center;gap:10px}
+.sw{display:flex;flex:none}
+.sw label{width:35px;height:44px;display:grid;place-items:center;cursor:pointer}
+.sw input{appearance:none;width:23px;height:23px;border-radius:50%;margin:0;background:var(--c);cursor:pointer}
+.sw input:checked{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--ink)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.op{flex:1;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--soft);height:44px}
+.op input{flex:1;width:40px;accent-color:var(--hot);height:44px;margin:0}
+#err{position:fixed;inset:40% 24px auto;text-align:center}
+</style></head><body>
+<canvas id="c" aria-label="Harflerden oluşan üç boyutlu çiçek"></canvas>
+<p id="hint">Döndürmek için sürükle, dağıtmak için dokun</p>
+<form id="f" hidden>
+<div class="fl" id="fl" role="group" aria-label="Çiçek türü"></div>
+<input id="txt" maxlength="60" autocomplete="off" placeholder="Bir isim yaz" aria-label="Çiçeği oluşturan yazı">
+<div class="row"><div class="sw" role="radiogroup" aria-label="Renk">
+<label><input type="radio" name="col" value="0" checked aria-label="Mercan" style="--c:#ff7d5c"></label>
+<label><input type="radio" name="col" value="1" aria-label="Mavi" style="--c:#5b9dff"></label>
+<label><input type="radio" name="col" value="2" aria-label="Beyaz" style="--c:#fff3dc"></label>
+<label><input type="radio" name="col" value="3" aria-label="Pembe" style="--c:#ff7ab8"></label>
+<label><input type="radio" name="col" value="4" aria-label="Sarı" style="--c:#ffc830"></label>
+<label><input type="radio" name="col" value="5" aria-label="Mor" style="--c:#a77bff"></label></div>
+<label class="op">Açıklık<input id="open" type="range" min="0" max="100" value="68"></label></div>
+</form>
+<p id="err" hidden>Bu tarayıcı WebGL2 desteklemiyor, çiçek çizilemedi.</p>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
+if(!gl){$('err').hidden=false;throw Error('webgl2 yok')}
+
+// Bütün çiçeğin şekli bu fonksiyonda: (u,v) yüzey koordinatı -> 3B nokta
+// P = açı, halka(0 iç..1 dış), tohum, tür (0 gül yaprağı, 1 sap, 2 yaprak, 3 serbest taç yaprak, 4 göbek, 5 havada uçuşan harf)
+const SURF=`
+uniform float T,OP;uniform mat3 R;uniform vec2 F;uniform float B;uniform vec4 KA,KB,KC;
+vec3 stem(float v){return vec3(.22*sin(v*2.4),-3.1*v,.12*sin(v*3.));}
+vec3 surf(vec2 q,vec4 P){
+  float u=q.x,v=q.y,a=P.x,i=P.y,s=P.z;vec3 p;
+  if(P.w<.5){
+    float o=mix(.12,1.,OP),phi=mix(.03,1.12,pow(i,1.1))*o,L=mix(.95,1.5,i);
+    float w=v*(1.-.24*pow(abs(u),3.));
+    float r=L*(sin(phi)*w+mix(.06,.27,i)*sin(w*2.5)*mix(.75,1.,o));
+    float y=L*cos(phi)*w+.12*(1.-i);
+    float k=i*o;
+    r+=L*.2*k*pow(w,5.);y-=L*.26*k*pow(w,5.);
+    y+=.05*k*sin(u*6.+s*20.)*w*w*w;r+=.05*u*w;
+    float t=a+u*mix(1.5,.72,i);
+    p=vec3(cos(t)*r,y-.1,sin(t)*r);
+    p.y+=.012*sin(T*1.3+a*2.)*i*w*3.;
+  }else if(P.w<1.5){
+    float t=u*3.14159;p=stem(v)+vec3(cos(t),0.,sin(t))*mix(.075,.06,v);
+  }else if(P.w>3.5){
+    float t=u*3.14159;p=vec3(cos(t)*i*v,.03+s*(1.-v*v)-.05*i*exp(-v*v*14.),sin(t)*i*v);
+  }else if(P.w>2.5){
+    // KA: boy iç/dış, en iç/dış  KB: dip ve uç eğimi iç/dış  KC: çukurluk, biçim, sivrilik, dip yarıçapı
+    vec3 d=vec3(cos(a),0.,sin(a)),e=vec3(-d.z,0.,d.x);
+    float L=mix(KA.x,KA.y,i)*(.94+.12*s),h0=mix(.55,mix(KB.x,KB.y,i),OP),h1=mix(-.32,mix(KB.z,KB.w,i)+.16*(s-.5),OP);
+    float q1=h1-h0;if(abs(q1)<.02)q1=.02;float h=h0+q1*v;
+    float x=L*(cos(h0)-cos(h))/q1,y=L*(sin(h)-sin(h0))/q1;
+    float W=mix(KA.z,KA.w,i)*pow(max(sin(3.14159*pow(mix(.05,1.,v),KC.y)),0.),KC.z)/KC.x;
+    float up=W*(1.-cos(u*KC.x));
+    p=d*(KC.w+x-up*cos(h))+e*W*sin(u*KC.x)+vec3(0.,y+up*sin(h)-.02*i,0.);
+    p.y+=.014*sin(T*1.2+a*3.)*v;
+  }else{
+    float l=i;vec3 d=vec3(cos(a),0.,sin(a)),e=vec3(-d.z,0.,d.x);
+    float h=l*.3*sin(3.14159*pow(v,.75))*(1.-.25*v);
+    p=stem(s)+d*l*v*.95+e*u*h;
+    p.y+=l*(.75*v-1.05*v*v)+abs(u)*h*.35+.03*sin(T*1.1+a)*v;
+  }
+  float b=(p.y+3.1)*.018;p.x+=b*sin(T*.7);p.z+=b*cos(T*.55);
+  return p;
+}
+// doğuş sırası: sapın dibi 0, taç yaprağın ucu 1
+float ord(vec2 q,vec4 P){
+  if(P.w>.5&&P.w<1.5)return(1.-q.y)*.5;
+  if(P.w>1.5&&P.w<2.5)return(1.-P.z)*.5+q.y*.16;
+  if(P.w>3.5)return .5+.2*q.y;
+  return .5+.12*(1.-P.y)+.36*q.y;
+}
+vec4 proj(vec3 p){vec3 c=R*(p-vec3(0.,-.75,0.));float z=8.-c.z;return vec4(c.xy*F,(z*17.-60.)/13.,z);}
+`;
+const VS_G=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+layout(location=0) in vec4 P;layout(location=1) in vec4 Q;
+uniform sampler2D TX;uniform int LEN;uniform float SC,NC;uniform float E,DR;uniform vec3 C0,C1,CD;
+out vec2 tc;out vec4 col;flat out vec2 cell;
+${SURF}
+float h(float n){return fract(sin(n)*43758.5453);}
+void main(){
+  vec2 uv=Q.xy;float sd=Q.w;
+  vec3 p=surf(uv,P),tu=surf(uv+vec2(.01,0.),P)-p,tv=surf(uv+vec2(0.,.01),P)-p;
+  tu=normalize(tu+1e-6);vec3 n=normalize(cross(tu,tv)+1e-6);tv=normalize(cross(n,tu));
+  vec3 rn=R*n;float face=abs(rn.z);
+  float sx=(R*tu).x<0.?-1.:1.,sy=(R*tv).y<0.?-1.:1.;
+  vec3 nn=rn.z<0.?-n:n;
+  float al=1.,sc=1.,fl=0.;bool pet=P.w<.5||(P.w>2.5&&P.w<3.5),air=P.w>4.5;
+  // kopup süzülen harfler
+  if(DR>.5&&pet&&sd<.014&&uv.y>.6&&B>=1.){
+    float g=fract(T*.035+h(sd*917.))*6.;
+    vec3 w=vec3(sin(g*.9+sd*900.),0.,cos(g*.8+sd*700.))*.13*g;
+    p+=nn*.16*g+vec3(0.,.07*g,0.)+w;al=smoothstep(6.,3.,g)*.8;
+  }
+  // havada salınan harfler
+  if(air){
+    float z=sd*60.;
+    p=P.xyz+vec3(sin(T*.13+z)+.4*sin(T*.31+z*2.),.9*sin(T*.1+z*3.)+.25*sin(T*.37+z),cos(T*.12+z*1.7))*.42;
+    float q=T*.25*(h(sd*33.)-.5)+z,m=.7*sin(T*.3+z);
+    vec3 X=transpose(R)*vec3(1.,0.,0.),Y=transpose(R)*vec3(0.,1.,0.),Z=transpose(R)*vec3(0.,0.,1.);
+    tu=X*cos(q)+Y*sin(q);tv=normalize((Y*cos(q)-X*sin(q))*cos(m)+Z*sin(m));sx=sy=1.;
+    al=(.16+.5*h(sd*19.))*(.65+.35*sin(T*.5+z))*smoothstep(0.,.35,B);sc=.8+.9*h(sd*41.);
+  }else{
+    // doğuş: harf aşağıdan süzülüp yerine oturur
+    float g=clamp((B*1.12-ord(uv,P)-.05*h(sd*211.))/.07,0.,1.);
+    float k=1.-g;k*=k;
+    p+=(vec3(h(sd*51.)-.5,-.55,h(sd*97.)-.5)*.75)*k;al*=g;sc=.4+.6*g;fl=g*(1.-g)*4.*step(B,.999);
+  }
+  // dokununca dağılma
+  float e=clamp(E*1.5-h(sd*311.)*.5,0.,1.);e=e*e*(3.-2.*e);
+  vec3 rd=vec3(h(sd*51.),h(sd*73.),h(sd*97.))-.5;
+  if(!air)p+=(normalize(p+vec3(0.,.4,0.)+rd)*1.3+rd*3.4)*e;
+  float an=e*(rd.x*9.);vec3 t2=tu*cos(an)+tv*sin(an),v2=tv*cos(an)-tu*sin(an);
+  vec2 k=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))-.5;
+  float sz=(pet?.056:.05)*sc;
+  gl_Position=proj(p+t2*k.x*sx*sz+v2*k.y*sy*sz);gl_Position.z-=.006*gl_Position.w;
+  int ix=int(Q.z);ix=sx>0.?ix%LEN:LEN-1-ix%LEN;
+  float ch=texelFetch(TX,ivec2(ix,0),0).r*255.;
+  float rt=mix(1.2,5.,h(sd*131.)),ph=T*rt+h(sd*57.)*9.,n0=mod(floor(ph),811.),ft=fract(ph);
+  float rn1=h(sd*61.+n0*1.37),rn2=h(sd*29.+n0*2.11);
+  if(rn1<SC)ch=floor(rn2*NC);
+  float hot=step(.8,h(n0*.77+sd*83.))*exp(-ft*3.5);
+  float rowh=h(P.x*7.3+uv.y*131.+P.z*3.);
+  if(!air&&rowh>.5){float d=fract(T*mix(.18,.45,h(rowh*91.))+rowh*7.-(uv.x*.5+.5));hot+=1.3*exp(-d*11.);}
+  cell=vec2(mod(ch+.5,16.)-.5,floor((ch+.5)/16.));tc=vec2(k.x+.5,.5-k.y);
+  float li=.35+.65*max(dot(rn*sign(rn.z),normalize(vec3(-.35,.75,.6))),0.);
+  if(air)col.rgb=mix(C1,vec3(.5,.9,.65),step(.72,h(sd*7.)));
+  else if(P.w>3.5)col.rgb=CD*(.4+.75*li)*(.55+.6*h(sd*13.))*mix(.55,1.1,uv.y);
+  else if(pet){
+    float tip=smoothstep(.35,1.,uv.y);
+    col.rgb=mix(C0,C1,tip*.85+.15*h(sd*13.))*(li*(.2+.95*tip)+.45*pow(1.-face,3.));
+    col.rgb*=mix(.75,1.1,P.y);if(P.w>2.5)col.rgb=col.rgb*1.45+C0*.16;
+  }else col.rgb=mix(vec3(.05,.34,.24),vec3(.42,.86,.55),li*li)*(P.w<1.5?.75:.55+.5*uv.y);
+  col.rgb*=1.+.5*e;col.rgb+=fl*vec3(.6,.6,.5);col.rgb+=hot*(col.rgb*1.1+.13);col.a=al;
+}`;
+const FS_G=`#version 300 es
+precision highp float;uniform sampler2D AT;in vec2 tc;in vec4 col;flat in vec2 cell;out vec4 o;
+void main(){float a=texture(AT,(cell+clamp(tc,.02,.98))/16.).r*col.a;if(a<.03)discard;o=vec4(col.rgb*1.25,min(a*1.25,1.));}`;
+const VS_S=`#version 300 es
+precision highp float;layout(location=0) in vec4 P;layout(location=1) in vec2 q;uniform vec3 C0,CD;out vec3 c;out float od;
+${SURF}
+void main(){gl_Position=proj(surf(q,P));od=ord(q,P);c=P.w<.5||(P.w>2.5&&P.w<3.5)?C0*(.05+.13*q.y*q.y):P.w>3.5?CD*.09:vec3(.008,.045,.035);}`;
+const FS_S=`#version 300 es
+precision highp float;in vec3 c;in float od;uniform float B;out vec4 o;void main(){if(B<.999&&od+.09>B*1.12)discard;o=vec4(c,1.);}`;
+const prog=(v,f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+gl.linkProgram(p);const u={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){const n=gl.getActiveUniform(p,i).name;u[n]=gl.getUniformLocation(p,n)}return{p,u}};
+// parlama 1/8 boyutta hesaplanır, tam ekrana tek dokunuşla eklenir
+const FV=`#version 300 es
+out vec2 t;void main(){t=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(t*2.-1.,0.,1.);}`,FH=`#version 300 es
+precision mediump float;uniform sampler2D GT;in vec2 t;out vec4 o;uniform vec2 D;`;
+const DN=prog(FV,FH+`void main(){o=vec4((texture(GT,t+D).rgb+texture(GT,t-D).rgb+texture(GT,t+vec2(D.x,-D.y)).rgb+texture(GT,t+vec2(-D.x,D.y)).rgb)*.25,1.);}`),
+BU=prog(FV,FH+`void main(){vec3 c=texture(GT,t).rgb*.227;c+=(texture(GT,t+D*1.385).rgb+texture(GT,t-D*1.385).rgb)*.316;c+=(texture(GT,t+D*3.231).rgb+texture(GT,t-D*3.231).rgb)*.0703;o=vec4(c,1.);}`),
+CO=prog(FV,FH+`void main(){o=vec4(max(texture(GT,t).rgb-.03,0.)*.95,1.);}`),ev=gl.createVertexArray();
+const tex=()=>{const x=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,x);for(const q of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,q,gl.LINEAR);for(const q of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,q,gl.CLAMP_TO_EDGE);return x};
+const gt=tex(),BF=[4,8,8].map(d=>({d,x:tex(),f:gl.createFramebuffer(),w:1,h:1}));
+const pass=(q,src,dst,dx,dy)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,dst?dst.f:null);gl.viewport(0,0,dst?dst.w:cv.width,dst?dst.h:cv.height);gl.useProgram(q.p);gl.uniform1i(q.u.GT,0);if(q.u.D)gl.uniform2f(q.u.D,dx,dy);gl.bindTexture(gl.TEXTURE_2D,src);gl.drawArrays(gl.TRIANGLES,0,3)};
+const G=prog(VS_G,FS_G),S=prog(VS_S,FS_S);
+
+// Çiçek türleri. petals: [açı, halka 0..1]; leaves: [açı, boy, saptaki yer]
+const ring=(n,i,o=0)=>Array.from({length:n},(_,k)=>[k/n*6.28319+o,i]);
+const LV=[[.35,1.5,.42],[3.3,1.65,.55],[1.9,1.1,.72]];
+const FL=[
+ {n:'Lale',c:5,o:45,w:3,petals:[...ring(3,0,.5),...ring(3,1,1.55)],leaves:[[.3,1.6,.7],[3.2,1.75,.76],[1.8,1.1,.66]],A:[1.75,1.8,.68,.74],B:[1.15,1.35,.1,.45],C:[1.25,.72,.62,.04]}];
+let cf=FL[0],vg,vs,count=0,nIdx=0,bufs=[];
+const vao=(d,st,a,div)=>{const o=gl.createVertexArray(),bf=gl.createBuffer();bufs.push(bf);gl.bindVertexArray(o);gl.bindBuffer(gl.ARRAY_BUFFER,bf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,st,0);gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,a,gl.FLOAT,false,st,16);
+  if(div){gl.vertexAttribDivisor(0,1);gl.vertexAttribDivisor(1,1)}return o};
+const build=f=>{cf=f;
+  bufs.forEach(b=>gl.deleteBuffer(b));bufs=[];if(vg){gl.deleteVertexArray(vg);gl.deleteVertexArray(vs)}
+  const parts=f.petals.map(([a,i])=>[a,i,Math.random(),f.w]);
+  parts.push([0,0,0,1]);for(const l of f.leaves)parts.push([...l,2]);
+  if(f.sepal)for(let k=0;k<5;k++)parts.push([k*1.2566+.4,f.sepal,.035,2]);
+  if(f.disk)parts.push([0,...f.disk,4]);
+  // Harfleri yüzeye satır satır diz
+  const gd=[];let id=0;
+  for(const P of parts){const[,i,,t]=P,mx=(a,b)=>a+(b-a)*i;
+    const L=t==0?.95+.55*i:t==1?3.1:t==2?i*1.15:t==3?mx(f.A[0],f.A[1]):i,rows=Math.round(L*(t==0?1.12:1)/.047);
+    for(let r=0;r<rows;r++){const v=(r+.6)/rows;let w;
+      if(t==0){const phi=1.12*Math.pow(i,1.1)+.03;w=2*(1.5-.78*i)*L*(Math.sin(phi)*v+(.09+.18*i)*Math.sin(v*2.5)+.2*i*v**5)}
+      else if(t==1)w=.42;else if(t==2)w=2*i*.3*Math.sin(Math.PI*v**.75)*(1-.25*v);
+      else if(t==3)w=2*mx(f.A[2],f.A[3])*Math.max(0,Math.sin(Math.PI*(.05+.95*v)**f.C[1]))**f.C[2];
+      else w=6.28*i*v;
+      const n=Math.floor(w/.034);
+      for(let c=0;c<n;c++)gd.push(...P,(c+.5)/n*2-1,v,id++,Math.random());
+    }}
+  for(let k=0;k<170;k++){const a=Math.random()*6.283,q=.7+Math.random()*2.1;gd.push(Math.cos(a)*q,-3.1+Math.random()*5.6,Math.sin(a)*q,5,0,0,id++,Math.random())}
+  count=gd.length/8;
+  // Arkadaki harfleri örten koyu yüzeyler
+  const sd=[],si=[],U=28,V=18;
+  for(const P of parts){const b=sd.length/6;for(let y=0;y<=V;y++)for(let x=0;x<=U;x++)sd.push(...P,x/U*2-1,y/V);
+    for(let y=0;y<V;y++)for(let x=0;x<U;x++){const a=b+y*(U+1)+x;si.push(a,a+1,a+U+1,a+1,a+U+2,a+U+1)}}
+  vg=vao(gd,32,4,1);vs=vao(sd,24,2,0);const ib=gl.createBuffer();bufs.push(ib);nIdx=si.length;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(si),gl.STATIC_DRAW);gl.bindVertexArray(null);
+};
+
+// Yazı -> harf atlası + dizin dokusu
+const CODE='p=vec3(cos(t)*r,y,sin(t)*r);r+=L*.2*k*pow(w,5.);for(k=0;k<36;k++)petal(k*2.39996);phi=mix(.04,1.28,i)*open;y-=curl*v**5;return bloom(u,v);';
+const at=gl.createTexture(),tx=gl.createTexture();let len=1,nch=1,scr=1;
+const setText=s=>{scr=s.trim()?.3:1;s=[...(s.trim()?s.trim()+' ':CODE)];
+  const ch=[...new Set([...s,...'01<>{}[]/*+=#$%&;:?!ABCDEF789x'])],a=document.createElement('canvas');a.width=a.height=1024;const x=a.getContext('2d',{willReadFrequently:true});
+  x.fillStyle='#000';x.fillRect(0,0,1024,1024);x.fillStyle='#fff';x.font='700 58px ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace';x.textAlign='center';x.textBaseline='middle';
+  ch.forEach((c,i)=>x.fillText(c==' '?'·':c,i%16*64+32,(i>>4)*64+34,60));
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.bindTexture(gl.TEXTURE_2D,at);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,a);gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,4);
+  gl.bindTexture(gl.TEXTURE_2D,tx);len=s.length;nch=ch.length;
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,len,1,0,gl.RED,gl.UNSIGNED_BYTE,new Uint8Array(s.map(c=>ch.indexOf(c))));
+  for(const p of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.NEAREST);
+  for(const p of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+};
+const PAL=[[[.86,.13,.16],[1,.62,.42]],[[.1,.24,.85],[.55,.85,1]],[[.72,.55,.38],[1,.97,.88]],[[.8,.08,.36],[1,.68,.84]],[[.9,.4,.02],[1,.84,.25]],[[.36,.12,.8],[.82,.66,1]]];
+const cur=PAL[0].map(c=>[...c]);
+
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let ry=.4,rx=.56,vy=0,E=0,hold=0,op=calm?.68:0,B=calm?1:0,drag=null,last=0,T=0;
+let qual=1,slow=0,seen=0,prev=0,tune=true;
+const resize=()=>{const d=Math.max(1,Math.min(devicePixelRatio||1,2)*qual),w=innerWidth,h=innerHeight;cv.width=Math.round(w*d);cv.height=Math.round(h*d);gl.bindTexture(gl.TEXTURE_2D,gt);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,cv.width,cv.height,0,gl.RGB,gl.UNSIGNED_BYTE,null);
+  for(const b of BF){b.w=Math.ceil(cv.width/b.d);b.h=Math.ceil(cv.height/b.d);gl.bindTexture(gl.TEXTURE_2D,b.x);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,b.w,b.h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.bindFramebuffer(gl.FRAMEBUFFER,b.f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,b.x,0)}gl.bindFramebuffer(gl.FRAMEBUFFER,null)};
+addEventListener('resize',resize);resize();
+const draw=()=>{
+  const W=cv.width,H=cv.height,as=W/H,vh=Math.max(5.7,3.35/as),f=16/vh;
+  const cy=Math.cos(ry),sy=Math.sin(ry),cx=Math.cos(rx),sx=Math.sin(rx);
+  const R=[cy,sx*sy,-cx*sy, 0,cx,sx, sy,-sx*cy,cx*cy];
+  gl.viewport(0,H*.01,W,H);gl.clearColor(.045,.016,.032,1);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const set=q=>{gl.useProgram(q.p);const u=q.u;gl.uniform1f(u.T,T);gl.uniform1f(u.OP,op);gl.uniformMatrix3fv(u.R,false,R);gl.uniform2f(u.F,f/as,f);gl.uniform3fv(u.C0,cur[0]);gl.uniform1f(u.B,B);gl.uniform3fv(u.CD,cf.d||[0,0,0]);if(u.KA){gl.uniform4fv(u.KA,cf.A||[1,1,1,1]);gl.uniform4fv(u.KB,cf.B||[1,1,1,1]);gl.uniform4fv(u.KC,cf.C||[1,1,1,1])}};
+  if(E<.12){set(S);gl.disable(gl.BLEND);gl.bindVertexArray(vs);gl.drawElements(gl.TRIANGLES,nIdx,gl.UNSIGNED_INT,0)}
+  set(G);gl.uniform3fv(G.u.C1,cur[1]);gl.uniform1f(G.u.E,E);gl.uniform1f(G.u.DR,calm?0:1);gl.uniform1i(G.u.LEN,len);gl.uniform1f(G.u.SC,calm?0:scr);gl.uniform1f(G.u.NC,nch);gl.uniform1i(G.u.AT,0);gl.uniform1i(G.u.TX,1);
+  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tx);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,at);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+  gl.bindVertexArray(vg);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,count);
+  // parlama: kareyi kopyala, küçült, üstüne ekle
+  gl.bindTexture(gl.TEXTURE_2D,gt);gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,W,H);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.bindVertexArray(ev);
+  const[a,b,c]=BF,k=cv.width/innerWidth/2;
+  pass(DN,gt,a,1/W,1/H);pass(DN,a.x,b,.5/a.w,.5/a.h);
+  for(const m of[1.1,2.2]){pass(BU,b.x,c,m*k/b.w,0);pass(BU,c.x,b,0,m*k/b.h)}
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_COLOR);pass(CO,b.x,null);
+};
+const step=dt=>{
+  if(!calm)T+=dt;
+  if(!drag){ry+=(vy+(calm?0:.22))*dt;vy*=Math.exp(-2.2*dt)}
+  if(hold>0){hold-=dt;E+=(1-E)*Math.min(1,dt*5)}else E=Math.max(0,E-dt*.62);
+  B=Math.min(1,B+dt/6.5);
+  op+=((B>.8?$('open').value/100:0)-op)*Math.min(1,dt*(calm?9:1.3));
+  const c=PAL[+document.querySelector('[name=col]:checked').value];cur.forEach((a,i)=>a.forEach((x,j)=>a[j]+=(c[i][j]-x)*Math.min(1,dt*4)));
+};
+let auto=true;
+const loop=t=>{if(!auto)return;const ms=t-last,dt=Math.min(.05,ms/1000);last=t;
+  // cihaz yetişemiyorsa çözünürlüğü kademeli düşür
+  if(tune&&ms<400&&++seen>10){slow+=ms;if(seen==25){const m=slow/15;seen=0;slow=0;
+    if(prev&&m>prev*.9){qual=1;tune=false;resize()}
+    else if(m>21&&qual>.62){prev=m;qual=Math.max(.6,qual*(m>35?.65:.82));resize()}else prev=0}}
+  
+  step(dt);draw();requestAnimationFrame(loop)};
+window.film=(sec)=>{auto=false;for(let i=0;i<sec*30;i++)step(1/30);draw()};
+
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,m:0,t:e.timeStamp};vy=0;cv.setPointerCapture(e.pointerId);$('txt').blur()});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y,d=Math.max(8,e.timeStamp-drag.t);
+  ry+=dx*.009;rx=Math.max(-.5,Math.min(1.45,rx+dy*.007));vy=vy*.6+.4*dx*9/d;drag={x:e.clientX,y:e.clientY,m:drag.m+Math.abs(dx)+Math.abs(dy),t:e.timeStamp}});
+const up=e=>{if(!drag)return;if(e.type=='pointerup'&&drag.m<8&&!calm&&B>=1)hold=.7;if(e.timeStamp-drag.t>80)vy=0;drag=null};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+$('f').addEventListener('submit',e=>{e.preventDefault();$('txt').blur()});
+$('txt').addEventListener('input',()=>setText($('txt').value));
+const pick=(i,re)=>{const f=FL[i];build(f);[...$('fl').children].forEach((b,k)=>b.setAttribute('aria-pressed',k==i));
+  if(!re){$('open').value=f.o;document.querySelector(`[name=col][value="${f.c}"]`).checked=true}
+  E=hold=0;if(!calm){B=0;op=0}};
+$('fl').innerHTML=FL.map(f=>`<button type="button">${f.n}</button>`).join('');
+[...$('fl').children].forEach((b,i)=>b.addEventListener('click',()=>{pick(i,cf==FL[i]);save()}));
+const hot=null;
+const save=()=>hot?.snapshot?.(()=>({f:FL.indexOf(cf),t:$('txt').value,o:$('open').value,c:document.querySelector('[name=col]:checked').value}));
+$('f').addEventListener('input',save);
+const start=d=>{pick(FL[d?.f]?+d.f:0);if(d?.t!=null){$('txt').value=d.t;$('open').value=d.o;const r=document.querySelector(`[name=col][value="${+d.c||0}"]`);if(r)r.checked=true}setText($('txt').value)};
+pick(0);setText('');hot?.ready?hot.ready(start):start(hot?.data);
+requestAnimationFrame(t=>{last=t;loop(t)});
+}
+</script></body></html>
